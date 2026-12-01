@@ -61,7 +61,7 @@ flowchart TD
 
 ## Evidence for the dry run
 
-For each demo, record the exact commit and commands, synthetic fixture paths and versions, expected and actual outputs, and comparison results. Reproduce the result from a clean checkout with the required dependencies available locally. Capture the rejected or stale approval checks and the deliberate mismatch for Demo A, plus the before-and-after diagnostic diff, rejection check, and version checks for Demo B. HTTP success alone is insufficient evidence.
+For each demo, record the exact commit and commands, synthetic fixture paths and versions, expected and actual outputs, and comparison results. Reproduce the result from a clean checkout with the required dependencies available locally. Capture the rejected or stale approval checks and the deliberate mismatch for Demo A, plus the before-and-after diagnostic diff, rejection check, and version checks for Demo B. HTTP success alone is insufficient evidence. Use the [local demo testing runbook](demo-testing.md) and [evidence template](templates/demo-evidence.md) to record the run.
 
 ## Scope boundaries
 
