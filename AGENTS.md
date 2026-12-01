@@ -1,5 +1,7 @@
 # Repository Guidelines
 
+Read the [semester MVP plan](docs/semester-mvp-plan.md) for the shared demo goals and acceptance criteria, and check the [Linear project](https://linear.app/stevensblueprint/project/open-referral-hsds-transformer-29f8ae412940) for current status.
+
 ## Project Structure & Module Organization
 - `src/` contains the Python package.
 - `src/lib/` holds core transformation logic (parsing, mapping, relations, outputs).
