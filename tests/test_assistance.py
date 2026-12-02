@@ -5,9 +5,10 @@ import logging
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
-from src.api.assistance import MAX_BYTES, create_app, mock_provider
+from src.api.assistance import MAX_BYTES, RESPONSE, create_app, mock_provider
 
 
 @pytest.fixture
@@ -167,3 +168,40 @@ def test_contracts_are_explicitly_provisional():
         body = client.get("/v0/contracts").json()
     assert body["status"] == "provisional"
     assert body["request"]["discriminator"]["propertyName"] == "task"
+    assert body["response"]["discriminator"]["propertyName"] == "status"
+
+
+@pytest.mark.parametrize("mode", ["mock", "off"])
+def test_responses_validate_with_published_envelope(mapping, mode):
+    with TestClient(create_app(mode=mode)) as client:
+        response = client.post("/v0/assist", json=mapping)
+    validated = RESPONSE.validate_json(response.content)
+    assert validated.usage.input_tokens is None
+    assert response.json()["usage"]["input_tokens"] is None
+    assert validated.requires_review is True
+
+
+@pytest.mark.parametrize("change", [
+    {"error": {"code": "provider_timeout", "next_step": "invented"}},
+    {"requires_review": False}, {"provider": "paid"},
+    {"usage": {"input_tokens": 1, "output_tokens": 2, "cost_usd": 5, "reason": "paid"}},
+])
+def test_response_schema_rejects_mixed_or_unreviewed_outcomes(mapping, change):
+    with TestClient(create_app(mode="mock")) as client:
+        body = client.post("/v0/assist", json=mapping).json()
+    body.update(change)
+    with pytest.raises(ValidationError):
+        RESPONSE.validate_json(json.dumps(body))
+
+
+def test_all_fallback_envelopes_validate(mapping):
+    async def bad_output(_):
+        return "not-json"
+    with TestClient(create_app(mode="mock", provider=bad_output)) as client:
+        responses = [
+            client.post("/v0/assist", json=mapping),
+            client.post("/v0/assist", content="{", headers={"Content-Type": "application/json"}),
+            client.post("/v0/assist", content="raw"),
+        ]
+    for response in responses:
+        assert RESPONSE.validate_json(response.content).status == "unavailable"

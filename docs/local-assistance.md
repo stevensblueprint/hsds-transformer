@@ -50,10 +50,13 @@ multi-user operation. No CORS policy enabling browser origins is added.
 ## Proposed contract
 
 `GET /v0/contracts` returns self-contained JSON Schemas for the discriminated
-request union and both result types. Each schema's `$defs` and references belong
+request union, full response envelope union and both result types. Each schema's `$defs` and references belong
 to that individual schema document. `POST /v0/assist` parses bounded JSON through
 the request schema and independently validates adapter output through the
-task-specific result schema and reference checks. Unknown properties, task
+task-specific result schema and reference checks. The assembled HTTP response is
+also checked against the published envelope schema, which separates available
+results from unavailable/error responses and fixes review and no-model usage
+semantics. Unknown properties, task
 names and versions are rejected. These schemas need approval before clients
 depend on their names or wire formats.
 

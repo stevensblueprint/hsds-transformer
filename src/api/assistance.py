@@ -1,6 +1,7 @@
 """Opt-in local mock app. Provisional BLU-52/42 contracts; no paid provider."""
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -87,6 +88,43 @@ class DiagnosticResult(StrictModel):
     explanations: Annotated[list[Explanation], Field(max_length=25)]
 
 
+class MockUsage(StrictModel):
+    input_tokens: None
+    output_tokens: None
+    cost_usd: Literal[0]
+    reason: Literal["no_model_called"]
+
+
+class ResponseBase(StrictModel):
+    schema_version: Literal["0.1-provisional"]
+    attempt_id: UUID
+    requires_review: Literal[True]
+    usage: MockUsage
+
+
+class AvailableResponse(ResponseBase):
+    status: Literal["available"]
+    provider: Literal["mock"]
+    identity: Identity
+    result: Annotated[MappingResult | DiagnosticResult, Field(discriminator="task")]
+
+
+class AssistanceError(StrictModel):
+    code: Literal["disabled", "unsupported_media_type", "input_too_large", "invalid_request",
+                  "busy", "provider_timeout", "invalid_or_unavailable_output"]
+    next_step: Literal["Continue with manual mapping or the deterministic validation report."]
+
+
+class UnavailableResponse(ResponseBase):
+    status: Literal["unavailable"]
+    provider: Literal["mock", "disabled"]
+    identity: Identity | None = None
+    error: AssistanceError
+
+
+RESPONSE = TypeAdapter(Annotated[AvailableResponse | UnavailableResponse, Field(discriminator="status")])
+
+
 async def mock_provider(payload: MappingRequest | DiagnosticRequest) -> str:
     """Only exact-name candidates and evidence templates; never execute source text."""
     if isinstance(payload, MappingRequest):
@@ -138,6 +176,7 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
     async def contracts():
         return {"status": "provisional", "schema_version": VERSION,
                 "request": REQUEST.json_schema(),
+                "response": RESPONSE.json_schema(),
                 "mapping_result": MappingResult.model_json_schema(),
                 "diagnostic_result": DiagnosticResult.model_json_schema()}
 
@@ -161,7 +200,8 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
                 body["result"] = result.model_dump()
             else:
                 body["error"] = {"code": code, "next_step": "Continue with manual mapping or the deterministic validation report."}
-            return JSONResponse(body, status_code=status, headers={
+            validated = RESPONSE.validate_json(json.dumps(body))
+            return JSONResponse(validated.model_dump(mode="json", exclude_unset=True), status_code=status, headers={
                 "Cache-Control": "no-store", "X-API-REQUEST-ID": attempt_id})
 
         try:
@@ -169,11 +209,13 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
                 outcome = "disabled"
                 return response(503, outcome)
             if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
-                return response(415, "unsupported_media_type")
+                outcome = "unsupported_media_type"
+                return response(415, outcome)
             body = bytearray()
             async for chunk in request.stream():
                 if len(body) + len(chunk) > MAX_BYTES:
-                    return response(413, "input_too_large")
+                    outcome = "input_too_large"
+                    return response(413, outcome)
                 body.extend(chunk)
             try:
                 payload = REQUEST.validate_json(bytes(body))
@@ -197,6 +239,9 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
                 active -= 1
             outcome = "available"
             return response(200, None, payload, result)
+        except asyncio.CancelledError:
+            outcome = "canceled"
+            raise
         finally:
             logger.info("assistance attempt_id=%s outcome=%s duration_ms=%.2f provider=%s cost_usd=0 usage=no_model_called",
                         attempt_id, outcome, (time.perf_counter() - started) * 1000, selected)
