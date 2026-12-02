@@ -2,13 +2,37 @@ import asyncio
 import copy
 import json
 import logging
+import hashlib
+import time
 
 import httpx
 import pytest
 from pydantic import ValidationError
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as BaseTestClient
 
 from src.api.assistance import MAX_BYTES, RESPONSE, create_app, mock_provider
+
+TEST_TOKEN = "a" * 43
+
+
+class TestClient(BaseTestClient):
+    __test__ = False
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("headers", {"Authorization": "Bearer " + TEST_TOKEN})
+        super().__init__(*args, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def local_credentials(monkeypatch, tmp_path):
+    path = tmp_path / "auth.json"
+    path.write_text(json.dumps({"users": [{"user_id": "test-user",
+        "token_sha256": hashlib.sha256(TEST_TOKEN.encode()).hexdigest(),
+        "tasks": ["mapping_suggestions", "diagnostic_explanation"],
+        "expires_at": int(time.time()) + 3600}], "limits": {"user_concurrent": 4}}))
+    monkeypatch.setenv("HSDS_ASSISTANCE_AUTH_FILE", str(path))
+    monkeypatch.setenv("HSDS_ASSISTANCE_LEDGER", str(tmp_path / "budget.sqlite3"))
+    monkeypatch.delenv("HSDS_ASSISTANCE_KILL_SWITCH", raising=False)
 
 
 @pytest.fixture
@@ -162,7 +186,8 @@ def test_concurrency_limit_and_cancellation_release_slots(mapping):
             await release.wait()
             return await mock_provider(payload)
         app = create_app(mode="mock", provider=provider, timeout=5)
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                                     headers={"Authorization": "Bearer " + TEST_TOKEN}) as client:
             running = [asyncio.create_task(client.post("/v0/assist", json=mapping)) for _ in range(4)]
             await asyncio.wait_for(entered.wait(), 2)
             assert (await client.post("/v0/assist", json=mapping)).status_code == 429

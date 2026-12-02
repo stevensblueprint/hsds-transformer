@@ -14,9 +14,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from .assistance_access import AccessDenied, LocalAccess
+
 VERSION = "0.1-provisional"
 MAX_BYTES = 16384
-MAX_CONCURRENT = 4
 TIMEOUT_SECONDS = 1.0
 logger = logging.getLogger("hsds.assistance")
 Identifier = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")]
@@ -113,7 +114,8 @@ class AvailableResponse(ResponseBase):
 
 class AssistanceError(StrictModel):
     code: Literal["disabled", "unsupported_media_type", "input_too_large", "invalid_request",
-                  "busy", "provider_timeout", "invalid_or_unavailable_output"]
+                  "busy", "provider_timeout", "invalid_or_unavailable_output", "unauthorized",
+                  "forbidden", "rate_limited", "budget_exhausted", "budget_unavailable"]
     next_step: Literal["Continue with manual mapping or the deterministic validation report."]
 
 
@@ -166,11 +168,12 @@ def validate_result(payload, raw):
     return result
 
 
-def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
+def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS, access=None):
     """Provider injection is for tests only; there is no runtime provider selector."""
     selected = os.getenv("HSDS_ASSISTANCE_MODE", "off") if mode is None else mode
     if selected not in ("off", "mock"):
         raise ValueError("HSDS_ASSISTANCE_MODE must be off or mock")
+    access = (access or LocalAccess.from_env()) if selected == "mock" else None
     @asynccontextmanager
     async def lifespan(app):
         # Uvicorn configures its own loggers, not the application's INFO logger.
@@ -191,7 +194,6 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
 
     app = FastAPI(title="HSDS local mock assistance (provisional)", version=VERSION,
                   lifespan=lifespan)
-    active = 0
 
     @app.get("/v0/contracts")
     async def contracts():
@@ -201,9 +203,23 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
                 "mapping_result": MappingResult.model_json_schema(),
                 "diagnostic_result": DiagnosticResult.model_json_schema()}
 
+    @app.get("/v0/budget")
+    async def budget(request: Request):
+        try:
+            if selected == "off" or os.getenv("HSDS_ASSISTANCE_KILL_SWITCH") == "1" or access.disabled():
+                raise AccessDenied("disabled", 503)
+            user = access.authenticate(request.headers.get("authorization"))
+            return JSONResponse({"user_id": user.user_id, "window": "UTC admission day",
+                                 "usage": access.ledger.usage(user.user_id)},
+                                headers={"Cache-Control": "no-store"})
+        except AccessDenied as exc:
+            headers = {"Cache-Control": "no-store"}
+            if exc.status == 401:
+                headers["WWW-Authenticate"] = "Bearer"
+            return JSONResponse({"error": {"code": exc.code}}, status_code=exc.status, headers=headers)
+
     @app.post("/v0/assist")
     async def assist(request: Request):
-        nonlocal active
         attempt_id = str(uuid4())
         started = time.perf_counter()
         outcome = "invalid_request"
@@ -229,6 +245,10 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
             if selected == "off":
                 outcome = "disabled"
                 return response(503, outcome)
+            if os.getenv("HSDS_ASSISTANCE_KILL_SWITCH") == "1" or access.disabled():
+                outcome = "disabled"
+                return response(503, outcome)
+            user = access.authenticate(request.headers.get("authorization"))
             if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
                 outcome = "unsupported_media_type"
                 return response(415, outcome)
@@ -242,10 +262,10 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
                 payload = REQUEST.validate_json(bytes(body))
             except (ValidationError, ValueError):
                 return response(422, "invalid_request")
-            if active >= MAX_CONCURRENT:
-                outcome = "busy"
-                return response(429, outcome, payload)
-            active += 1
+            access.authorize(user, payload.task)
+            # Conservative local work quota, not measured model tokens. Zero-cost
+            # mock is the only runtime adapter; real pricing must be approved first.
+            access.ledger.reserve(attempt_id, user.user_id, len(body) + MAX_BYTES, 0)
             try:
                 raw = await asyncio.wait_for(provider(payload), timeout=timeout)
                 result = validate_result(payload, raw)
@@ -257,9 +277,17 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
                 outcome = "invalid_or_unavailable_output"
                 return response(200, outcome, payload)
             finally:
-                active -= 1
+                # Every currently supported adapter is a no-network test/mock;
+                # there is no uncertain external charge even on timeout/cancel.
+                access.ledger.finish(attempt_id, actual_microusd=0)
             outcome = "available"
             return response(200, None, payload, result)
+        except AccessDenied as exc:
+            outcome = exc.code
+            denied = response(exc.status, outcome)
+            if exc.status == 401:
+                denied.headers["WWW-Authenticate"] = "Bearer"
+            return denied
         except asyncio.CancelledError:
             outcome = "canceled"
             raise
