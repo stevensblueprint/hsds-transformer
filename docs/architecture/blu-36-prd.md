@@ -97,7 +97,7 @@ Solid arrows indicate required control/data paths; dotted arrows indicate option
 | Dimension | Values / rules |
 | --- | --- |
 | Mapping/correction review | draft, proposed, rejected, approved, superseded. Approved revisions are immutable; changes require another review. |
-| Job | queued → running → succeeded / failed / canceled / timed_out. cancel_requested is intermediate. Atomic terminal updates prevent stale workers promoting results. |
+| Job | queued → running; queued → canceled / timed_out without starting a worker. running → succeeded / failed / canceled / timed_out. cancel_requested is intermediate for running cancellation. Atomic terminal updates prevent stale workers promoting results. |
 | Validity | not_checked, valid, invalid, unknown. Failed schema/configuration loading gives unknown and a system error. |
 | Assistance | disabled, pending, available, abstained, unavailable, failed. Independent of deterministic validity. |
 | Artifact | staging, ready, expired, deleted, cleanup_failed. Only authorized, ready and unexpired artifacts are served. |
@@ -159,7 +159,7 @@ Preserve existing HTTP 201 ZIP routes. Proposed versioned operations below are n
 
 | Operation | Behavior |
 | --- | --- |
-| Submit run | POST /v1/runs → 202 with ID/status URL and input versions, after durable acceptance. Scope idempotency key to actor and payload fingerprint. |
+| Submit run | POST /v1/runs → 202 with ID/status URL and input versions, after durable acceptance. Look up by actor and idempotency key only; atomically reserve that pair with the payload fingerprint. Matching fingerprint replays the same job; a different fingerprint returns 409 without a second job (R08). |
 | Read/cancel | GET run → separate job/validity/assistance state. Cancel is idempotent and returns actual state if already terminal. |
 | Approve | Persist exact reviewed revision and actor; stale source/mapping/approval → 409. No generic “approve latest.” |
 | Request assistance | POST /v1/assistance with task-specific schema; validated proposal or explicit disabled/abstained/unavailable result. No automatic application. |
