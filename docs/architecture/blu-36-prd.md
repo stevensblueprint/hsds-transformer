@@ -354,4 +354,3 @@ Steps 1–4 support the current offline checkpoint; AWS diagnosis proceeds in pa
 **Review status:** ready for Luke’s review; no final approval recorded. The requirements, diagram, contract examples, test design, budgets and linked work sequence are complete for review. Runtime benchmark, fault-injection results, live model evaluation, AWS verification and domain conformance signoff are implementation evidence still to be supplied, not prerequisites to reading this PRD.
 
 **Evidence basis:** repository main b8cb9b3 and Linear BLU-36/40/41/42/51–57/28/65/66 read December 1; Luke’s target message supplied in this chat. Existing corpus observations are not new benchmark executions. This PRD neither changes issue assignments/status nor marks implementation approved.
-
