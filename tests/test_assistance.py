@@ -125,17 +125,28 @@ def test_timeout_releases_slot_and_next_request_recovers(mapping):
         assert client.post("/v0/assist", json=mapping).json()["status"] == "available"
 
 
-def test_logs_and_errors_do_not_echo_context_or_exception(mapping, caplog):
+def test_logs_and_errors_do_not_echo_context_or_exception(mapping, capsys):
     mapping["source_fields"] = ["private_sentinel"]
     async def provider(_):
         raise RuntimeError("private_sentinel")
-    with caplog.at_level(logging.INFO, logger="hsds.assistance"):
-        with TestClient(create_app(mode="mock", provider=provider)) as client:
-            body = client.post("/v0/assist?secret=private_sentinel", json=mapping).json()
-    logs = " ".join(record.getMessage() for record in caplog.records if record.name == "hsds.assistance")
+    with TestClient(create_app(mode="mock", provider=provider)) as client:
+        body = client.post("/v0/assist?secret=private_sentinel", json=mapping).json()
+    logs = capsys.readouterr().err
     assert "private_sentinel" not in logs
     assert "private_sentinel" not in str(body)
     assert "duration_ms=" in logs and "no_model_called" in logs
+
+
+def test_lifespan_logs_each_attempt_once_and_restores_logger(mapping, capsys):
+    application_logger = logging.getLogger("hsds.assistance")
+    previous = (application_logger.level, application_logger.propagate, list(application_logger.handlers))
+    for _ in range(2):
+        with TestClient(create_app(mode="mock")) as client:
+            response = client.post("/v0/assist", json=mapping)
+        lines = [line for line in capsys.readouterr().err.splitlines() if "assistance attempt_id=" in line]
+        assert len(lines) == 1
+        assert response.json()["attempt_id"] in lines[0]
+        assert (application_logger.level, application_logger.propagate, application_logger.handlers) == previous
 
 
 def test_concurrency_limit_and_cancellation_release_slots(mapping):

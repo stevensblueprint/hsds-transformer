@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -169,7 +171,26 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS):
     selected = os.getenv("HSDS_ASSISTANCE_MODE", "off") if mode is None else mode
     if selected not in ("off", "mock"):
         raise ValueError("HSDS_ASSISTANCE_MODE must be off or mock")
-    app = FastAPI(title="HSDS local mock assistance (provisional)", version=VERSION)
+    @asynccontextmanager
+    async def lifespan(app):
+        # Uvicorn configures its own loggers, not the application's INFO logger.
+        # Keep metadata visible without enabling root/httpx body or URL logging.
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        previous_level, previous_propagate = logger.level, logger.propagate
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        logger.addHandler(handler)
+        try:
+            yield
+        finally:
+            logger.removeHandler(handler)
+            handler.close()
+            logger.setLevel(previous_level)
+            logger.propagate = previous_propagate
+
+    app = FastAPI(title="HSDS local mock assistance (provisional)", version=VERSION,
+                  lifespan=lifespan)
     active = 0
 
     @app.get("/v0/contracts")
