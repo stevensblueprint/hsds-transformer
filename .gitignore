@@ -20,3 +20,6 @@ PLAN.md
 output/
 json_schema/
 reverse_output/
+
+# Local assistance credentials and persistent quota database.
+.local-assistance/

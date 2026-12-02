@@ -1,0 +1,10 @@
+{
+  "schema_version": "0.1-provisional",
+  "task": "mapping_suggestions",
+  "request_id": "8b5499ce-981d-49a6-9a07-46b8021d053b",
+  "source_version": "synthetic-1",
+  "mapping_version": "draft-1",
+  "contract_version": "fixture-1",
+  "source_fields": ["name", "ambiguous_label"],
+  "target_fields": ["name", "description"]
+}

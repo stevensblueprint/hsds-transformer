@@ -1,0 +1,11 @@
+{
+  "schema_version": "0.1-provisional",
+  "task": "diagnostic_explanation",
+  "request_id": "ff8f50bf-47a7-4366-81fc-4eb7e6c2f83e",
+  "source_version": "synthetic-1",
+  "mapping_version": "draft-1",
+  "contract_version": "fixture-1",
+  "findings": [
+    {"evidence_id": "e1", "record_id": "service-1", "field": "name", "rule_id": "required"}
+  ]
+}
