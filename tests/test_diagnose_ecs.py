@@ -72,3 +72,56 @@ def test_resource_failures_do_not_count_as_complete():
             return {"failures": [{"reason": "MISSING"}], "tasks": []}
         return base(region, profile, *args)
     assert collect("r", None, "c", "s", "123456789012", call)["status"] == "incomplete"
+
+
+def test_healthy_target_matches_running_task_and_digest():
+    base = fake_aws([])
+    def call(region, profile, *args):
+        operation = args[:2]
+        if operation == ("ecs", "describe-services"):
+            return {"services": [{"loadBalancers": [{"targetGroupArn": "tg", "containerName": "api", "containerPort": 8000}]}]}
+        if operation == ("ecs", "list-tasks"):
+            return ["task-1"] if "RUNNING" in args else []
+        if operation == ("ecs", "describe-tasks"):
+            return {"failures": [], "tasks": [{"arn": "task-1", "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
+                    "containers": [{"name": "api", "imageDigest": "sha256:abc"}]}]}
+        if operation == ("elbv2", "describe-target-health"):
+            return {"TargetHealthDescriptions": [
+                {"Target": {"Id": "10.0.0.1", "Port": 8000}, "TargetHealth": {"State": "healthy"}},
+                {"Target": {"Id": "10.0.0.2", "Port": 8000}, "TargetHealth": {"State": "unhealthy"}}]}
+        return base(region, profile, *args)
+    report = collect("r", None, "c", "s", "123456789012", call)
+    matched, unknown = report["target_task_correlation"]
+    assert (matched["status"], matched["health"], matched["task"], matched["digest"]) == ("matched", "healthy", "task-1", "sha256:abc")
+    assert unknown["status"] == "unknown"
+
+
+def test_missing_task_read_keeps_healthy_target_unknown():
+    base = fake_aws([])
+    def call(region, profile, *args):
+        if args[:2] == ("ecs", "describe-tasks"):
+            raise RuntimeError("denied")
+        if args[:2] == ("elbv2", "describe-target-health"):
+            return {"TargetHealthDescriptions": [{"Target": {"Id": "10.0.0.1", "Port": 80}, "TargetHealth": {"State": "healthy"}}]}
+        return base(region, profile, *args)
+    report = collect("r", None, "c", "s", "123456789012", call)
+    assert report["status"] == "incomplete"
+    assert report["target_task_correlation"][0]["status"] == "unknown"
+
+
+def test_duplicate_ip_and_port_do_not_claim_a_serving_digest():
+    base = fake_aws([])
+    def call(region, profile, *args):
+        if args[:2] == ("ecs", "describe-services"):
+            return {"services": [{"loadBalancers": [{"targetGroupArn": "tg", "containerName": "api", "containerPort": 80}]}]}
+        if args[:2] == ("ecs", "list-tasks"):
+            return ["a", "b"] if "RUNNING" in args else []
+        if args[:2] == ("ecs", "describe-tasks"):
+            return {"tasks": [{"arn": arn, "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
+                               "containers": [{"name": "api", "imageDigest": "sha256:" + arn}]} for arn in ("a", "b")]}
+        if args[:2] == ("elbv2", "describe-target-health"):
+            return {"TargetHealthDescriptions": [{"Target": {"Id": "10.0.0.1", "Port": 80}, "TargetHealth": {"State": "healthy"}}]}
+        return base(region, profile, *args)
+    correlation = collect("r", None, "c", "s", "123456789012", call)["target_task_correlation"][0]
+    assert correlation["status"] == "unknown"
+    assert "digest" not in correlation

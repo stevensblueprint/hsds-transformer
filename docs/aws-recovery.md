@@ -27,8 +27,11 @@ batches DescribeTasks requests, records UTC time and keeps partial evidence on
 failure. Exit 1 means incomplete capture. `captured_review_required` means reads
 succeeded, not that the service is healthy or recovery is approved. Review task
 and target counts, service events, stopped reasons and each running digest.
-Running tasks are not necessarily serving tasks: correlate ALB target IP/port
-with ECS task networking before certifying serving identity. The collector does
+Running tasks are not necessarily serving tasks. The collector correlates target
+IP/port with task network evidence when a unique match is available, and shows
+the matched container digest alongside target health. An unknown or missing digest,
+an unmatched or ambiguous target, and instance targets require further review;
+a match is an observation, not certification of serving identity. The collector does
 not retrieve environment variables, secrets, task-definition bodies or log text.
 AWS events/reasons can include operational details: review/redact before sharing.
 No automatic file upload occurs. Retain evidence only in approved team storage.
@@ -54,7 +57,9 @@ wrong identifiers, absent CLI and denied permissions are distinct blockers.
   `logs:FilterLogEvents` for the confirmed group/time window. Inspect privately;
   record a sanitized error category and evidence reference, not uploaded data.
 - Recheck after capture: these API calls are sequential observations, not an
-  atomic snapshot. STOPPED history is limited; an empty result proves no cause.
+  atomic snapshot. STOPPED history is limited; an empty result is inconclusive
+  and does not rule out earlier stops or establish the cause. Check service events,
+  logs, and other available evidence.
 
 ## Smallest recovery proposal for Luke
 

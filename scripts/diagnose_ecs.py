@@ -17,6 +17,59 @@ def aws(region, profile, *args):
     return json.loads(result.stdout)
 
 
+def correlate_targets(report, load_balancers):
+    """Associate IP targets with a unique running task/container when evidence permits."""
+    running_list = report["checks"].get("running_list")
+    tasks = []
+    complete = isinstance(running_list, list)
+    if complete:
+        for offset in range(0, len(running_list), 100):
+            batch = report["checks"].get(f"running_tasks_{offset // 100}")
+            if not isinstance(batch, dict) or batch.get("failures") or not isinstance(batch.get("tasks"), list):
+                complete = False
+                continue
+            tasks.extend(batch["tasks"])
+        if {task.get("arn") for task in tasks} != set(running_list):
+            complete = False
+        for task in tasks:
+            if not isinstance(task.get("containers"), list) or not task["containers"]:
+                complete = False
+            if not any(detail.get("name") == "privateIPv4Address" and detail.get("value")
+                       for attachment in task.get("attachments", []) for detail in attachment.get("details", [])) and not any(
+                           interface.get("privateIpv4Address") for container in task.get("containers", [])
+                           for interface in container.get("networkInterfaces", [])):
+                complete = False
+
+    results = []
+    for index, lb in enumerate(load_balancers):
+        health = report["checks"].get(f"target_health_{index}")
+        if not isinstance(health, dict) or not isinstance(health.get("TargetHealthDescriptions"), list):
+            results.append({"target_group": lb.get("targetGroupArn"), "status": "unknown", "reason": "target health unavailable"})
+            continue
+        for target in health["TargetHealthDescriptions"]:
+            endpoint = target.get("Target", {})
+            state = target.get("TargetHealth", {}).get("State")
+            matches = []
+            for task in tasks:
+                ips = {detail.get("value") for attachment in task.get("attachments", [])
+                       for detail in attachment.get("details", []) if detail.get("name") == "privateIPv4Address"}
+                for container in task.get("containers", []):
+                    ips_for_container = ips | {interface.get("privateIpv4Address") for interface in container.get("networkInterfaces", [])}
+                    ports = {binding.get("hostPort") for binding in container.get("networkBindings", [])}
+                    if not ports and container.get("name") == lb.get("containerName"):
+                        ports.add(lb.get("containerPort"))
+                    if endpoint.get("Id") and endpoint.get("Port") and endpoint["Id"] in ips_for_container and endpoint["Port"] in ports:
+                        matches.append((task, container))
+            entry = {"target_group": lb.get("targetGroupArn"), "target": endpoint, "health": state,
+                     "status": "unknown"}
+            if complete and len(matches) == 1:
+                task, container = matches[0]
+                entry.update({"task": task.get("arn"), "container": container.get("name"),
+                              "digest": container.get("imageDigest"), "status": "matched"})
+            results.append(entry)
+    report["target_task_correlation"] = results
+
+
 def collect(region, profile, cluster, service, expected_account, call=aws):
     report = {"timestamp_utc": datetime.now(timezone.utc).isoformat(),
               "region": region, "cluster": cluster, "service": service,
@@ -47,16 +100,22 @@ def collect(region, profile, cluster, service, expected_account, call=aws):
         listed = check(status.lower() + "_list", "ecs", "list-tasks", "--cluster", cluster,
                        "--service-name", service, "--desired-status", status,
                        "--query", "taskArns")
+        if listed is not None and not isinstance(listed, list):
+            report["errors"].append({"check": status.lower() + "_list", "action": "Task list is unavailable or malformed"})
+            continue
+        if listed is None and status.lower() + "_list" in report["checks"]:
+            report["errors"].append({"check": status.lower() + "_list", "action": "Task list is unavailable or malformed"})
         if listed:
             # DescribeTasks accepts at most 100 tasks. Preserve all returned identities.
             for offset in range(0, len(listed), 100):
                 check(f"{status.lower()}_tasks_{offset // 100}", "ecs", "describe-tasks",
                       "--cluster", cluster, "--tasks", *listed[offset:offset + 100],
-                      "--query", "{failures:failures,tasks:tasks[].{arn:taskArn,taskDefinition:taskDefinitionArn,lastStatus:lastStatus,health:healthStatus,stopCode:stopCode,stoppedReason:stoppedReason,containers:containers[].{name:name,image:image,imageDigest:imageDigest,lastStatus:lastStatus,exitCode:exitCode,reason:reason}}}")
+                      "--query", "{failures:failures,tasks:tasks[].{arn:taskArn,taskDefinition:taskDefinitionArn,lastStatus:lastStatus,health:healthStatus,stopCode:stopCode,stoppedReason:stoppedReason,attachments:attachments[].{details:details},containers:containers[].{name:name,image:image,imageDigest:imageDigest,lastStatus:lastStatus,exitCode:exitCode,reason:reason,networkInterfaces:networkInterfaces,networkBindings:networkBindings}}}")
     for index, lb in enumerate(services["services"][0].get("loadBalancers", [])):
         if lb.get("targetGroupArn"):
             check(f"target_health_{index}", "elbv2", "describe-target-health",
                   "--target-group-arn", lb["targetGroupArn"])
+    correlate_targets(report, services["services"][0].get("loadBalancers", []))
     if not report["errors"]:
         report["status"] = "captured_review_required"
     return report
