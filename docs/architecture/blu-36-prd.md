@@ -32,7 +32,7 @@ Repository evidence refreshed December 1 against [main b8cb9b3](https://github.c
 - Bounded ZIP extraction, request-scoped logs/cleanup and safe output publication are existing work to reuse. The inspected pipeline builds, links and writes; it does not establish the offline HSDS validator requested in BLU-19. Upload validation is not output conformance.
 - The [ECR workflow](https://github.com/stevensblueprint/hsds-transformer/blob/b8cb9b372907aac8675708af1636118561b30ebc/.github/workflows/deploy.yml) consumes its passing baseline’s tested image and publishes SHA/latest tags. Verified running ECS release and rollback are still separate evidence under BLU-54/12.
 - [BLU-51](https://linear.app/stevensblueprint/issue/BLU-51) records an existing ALB/ECS/Fargate backend and a November 17 HTTP 503 observation. This PRD does not claim the endpoint still returns 503 or diagnose its cause. Account inventory and actual serving state belong to that ticket.
-- [BLU-55](https://linear.app/stevensblueprint/issue/BLU-55) now scopes the December 8 checkpoint to a local mock interface with real providers disabled. BLU-52/56 cover payload agreement and shared examples. The December 8 checkpoint is not the deadline for the full architecture or all acceptance gates.
+- [BLU-55](https://linear.app/stevensblueprint/issue/BLU-55) scopes optional local mock work with real providers disabled; BLU-52/56 cover its payload agreement and client examples. The [December 8 offline demos](../semester-mvp-plan.md) proceed independently of that work and AWS. The checkpoint is not the deadline for the full architecture or all acceptance gates.
 
 ### Success measures
 
@@ -49,7 +49,7 @@ The mapping and validation teams retain their quality gates: BLU-40’s 90% inde
 
 ### Delivery stages
 
-**Stage A — December 8 local foundation:** reuse existing transformer entry points; agree one mapping example and one diagnostic example; expose two versioned assistance tasks through a mock; validate inputs/outputs and demonstrate invalid-response fallback. Supply shared client/fixtures. No paid provider, public AI endpoint or deployment. Mapping and validation demos remain their teams’ deliverables.
+**Stage A — parallel local tracks:** prepare the two December 8 offline demos described in the [semester MVP plan](../semester-mvp-plan.md), including pinned schema/profile and recorded validator command as demo evidence. In parallel, optional BLU-52/55/56 work can agree two assistance payloads, exercise a mock with validated inputs/outputs and fallback, and prepare client fixtures. Neither assistance nor AWS is a demo prerequisite. No paid provider, public AI endpoint or deployment is required.
 
 **Stage B — proposed complete local lifecycle:** add persisted run metadata, separate worker execution, source/mapping versions, approval checks, reports/artifact manifests, cancellation/idempotency, expiry/recovery, and the complete ordinary/failure benchmark. Integrate BLU-19/21/24/26 when their contracts are ready. This is additional proposed scope for review, not already part of BLU-55.
 
@@ -112,7 +112,7 @@ The UI must expose loading/stage progress, empty/invalid/unavailable states, sou
 
 | ID | Requirement and check |
 | --- | --- |
-| R01 | No-model operation: remove keys/block model traffic; complete manual mapping approval, transform, report, reviewed correction, rerun and download. Stage A may use a labeled provisional validation rule; final conformance requires BLU-13/19. |
+| R01 | No-model operation: remove keys/block model traffic; complete manual mapping approval, transform, report, reviewed correction, rerun and download. A labeled provisional rule can support smoke tests; the December 8 demos require pinned schema/profile and a recorded validator command, and conformance claims require verification against that setup. |
 | R02 | Approval boundary: rejected/stale proposals produce no transform or edit. Exact current approval permits work. |
 | R03 | Version identity: each run records source digest/version, mapping revision, contract hash/version and parent run when present. Equivalent deterministic inputs produce equivalent output, excluding documented metadata. |
 | R04 | Validity authority: seeded type/relationship errors appear with AI off; no model response can override findings or set pass. |
@@ -138,7 +138,7 @@ These are acceptance requirements for the implemented stages, not claims that te
 
 ### Shared contracts
 
-BLU-42 is the canonical schema/fixture location. BLU-52 approves the two AI payloads; BLU-57 provides one diagnostic example agreed by both teams. Collin specifies transport/lifecycle constraints; domain owners retain mapping and validator semantics. Existing validation PRD run-directory JSON storage may serve Stage A; choose SQLite as the Stage B run-state store and retain JSON reports as artifacts. Do not operate two conflicting authoritative approval stores.
+BLU-42 is the shared schema/fixture coordination point; its single drafting coordinator remains an open decision for Luke and both teams, not an assigned person. Luke and both teams must agree the two BLU-52 task payloads and examples, including versions, errors and approval semantics, before clients treat either assistance interface as stable. BLU-57 provides a separate diagnostic example agreed by both teams for the offline validation demo. Collin specifies transport/lifecycle constraints; domain owners retain mapping and validator semantics. Existing validation PRD run-directory JSON storage may serve Stage A; SQLite for Stage B run state remains a separate proposal for review, with JSON reports as artifacts. Do not operate two conflicting authoritative approval stores.
 
 | Contract | Required fields and ownership |
 | --- | --- |
@@ -155,7 +155,7 @@ Run identity binds exact source content. Reusable mappings can bind an approved 
 
 ### Application interface
 
-Preserve existing HTTP 201 ZIP routes. Proposed versioned operations below are new contracts, not existing capabilities:
+Preserve existing HTTP 201 ZIP routes. Draft [PR #168](https://github.com/stevensblueprint/hsds-transformer/pull/168) implements a provisional local mock `POST /v0/assist`; it is unmerged and its schemas are pending BLU-42/52 agreement. The `POST /v1/assistance` below is a proposed future interface, not the draft route or an agreed migration. Endpoint names and payloads remain subject to that agreement; client examples may experiment with the draft but must not treat either interface as stable yet. Other versioned operations below are proposals, not existing capabilities:
 
 | Operation | Behavior |
 | --- | --- |
@@ -213,7 +213,7 @@ Proposed synthetic-demo retention: source/results/reports expire after 24 h; saf
 
 ### Local-first recommendation
 
-Stage A uses the existing Python/FastAPI backend and a thin mock-backed assistance seam; no new infrastructure service is required. Stage B adds SQLite for run/approval coordination, per-run filesystem storage and a separate worker process so transformation can be terminated/recovered without holding an HTTP request open. The pure local validator remains callable without HTTP/AWS/models.
+Stage A reuses existing local entry points; its optional assistance track uses a thin mock-backed Python/FastAPI seam. Neither offline demo requires that seam or a new infrastructure service. Stage B proposes SQLite for run/approval coordination, per-run filesystem storage and a separate worker process so transformation can be terminated/recovered without holding an HTTP request open. The pure local validator remains callable without HTTP/AWS/models.
 
 Use narrow run repository, artifact store and assistance provider interfaces. This allows local storage to become a shared AWS store without changing domain contracts. SQLite is single-host, not a multi-instance database. Use conditional state revisions, expiring worker leases and attempt fencing; late attempts cannot promote artifacts. Keep reports as immutable JSON artifacts rather than introducing a competing diagnostic service.
 
@@ -271,7 +271,7 @@ AWS estimates must separately include API/worker runtime, ALB, public IP/network
 
 ### Fixtures and baseline
 
-Use a deterministic synthetic organization/service CSV and JSON pair with reviewed IDs, counts, relationships, filters, required fields and expected errors. Include ambiguity, blank evidence, wrong type, dangling relation, one-to-many mappings and a hostile instruction cell. Keep validity rules explicitly provisional until BLU-13 is agreed; a demonstration against a provisional rule cannot establish HSDS compliance.
+Use a deterministic synthetic organization/service CSV and JSON pair with reviewed IDs, counts, relationships, filters, required fields and expected errors. Include ambiguity, blank evidence, wrong type, dangling relation, one-to-many mappings and a hostile instruction cell. A provisional rule may support a smoke test but cannot establish HSDS compliance or replace the December 8 demos' pinned schema/profile and recorded validator command.
 
 Repository candidates are [json_test](https://github.com/stevensblueprint/hsds-transformer/tree/b8cb9b372907aac8675708af1636118561b30ebc/data/json_test), sanity_check, sal_example.zip and iCarol for local smoke/regression after expectation/permission review. The [corpus inventory](https://github.com/stevensblueprint/hsds-transformer/blob/b8cb9b372907aac8675708af1636118561b30ebc/docs/corpus/decisions.md) records observed behavior, not goldens. BLU-28 now owns the reviewed must-stay-good, repair and must-not-auto-fix shortlist; Umer’s BLU-66 independently scores expected content. simple_mapping is a repair candidate only after manual proof; HSD_example’s empty output is not success. wrongiCarol.zip is an expected intake rejection. Do not use duplicates as independent semantic coverage. clean_orgs.csv is planned in BLU-65, not asserted present on this baseline.
 
@@ -303,7 +303,7 @@ Freeze individual test IDs, inputs, expected states, cleanup and recovery with b
 
 Begin with 40 labeled cases (20 mapping, 20 diagnostic), split within each task into ten development and ten held-out. This is a small candidate-selection study; broaden with domain-reviewed pilot cases before live rollout. Score candidate recall, mapping correctness, missing required mappings, evidence support, unsupported values/claims, abstention and coverage, invalid-output/refusal rate, recovery, latency and actual units/cost per completed task. Match evidence and workload across variants, count retries, and do not use one model as its own ground truth. No automatic approval, suppressed findings or invented evidence is acceptable.
 
-Demonstrate source → ambiguous mapping → reject/clarify/manual edit → current approval → real transform → deterministic diagnostic → reviewed correction → linked rerun → report comparison/download. Repeat no-key, malformed mock response, timeout and stale-version paths. Verify ZIP contents/IDs/relationships, not just HTTP success. Stage A demonstrates the mock seam; Stage B’s 120-run benchmark and live model study remain later acceptance evidence.
+The December 8 offline demos verify approved mapping to real JSON/ZIP output and a separate five-defect diagnostic/approved-correction rerun, as specified in the semester plan. Capture the pinned schema/profile and validator command with both evidence sets. Optional mock-seam exercises cover malformed responses and timeouts in parallel. Stage B’s 120-run benchmark and live model study remain later acceptance evidence.
 
 ### Later ORUK contract
 
@@ -315,10 +315,10 @@ Existing tickets are the sequence anchors below. References are review links, no
 
 | Step and issue | Owner / deliverable | Acceptance and dependency |
 | --- | --- | --- |
-| 1. [BLU-52](https://linear.app/stevensblueprint/issue/BLU-52), [BLU-42](https://linear.app/stevensblueprint/issue/BLU-42), [BLU-57](https://linear.app/stevensblueprint/issue/BLU-57) — contract checkpoint | Luke + both teams: two task payloads, one source-aware diagnostic, exact approval/version/error examples. | Consumer agreement recorded; missing coordinates represented honestly. Mock needs no model decision. |
-| 2. [BLU-55](https://linear.app/stevensblueprint/issue/BLU-55), [BLU-56](https://linear.app/stevensblueprint/issue/BLU-56) — local assistance seam | Collin: mock API validation/fallback. Luke: typed examples/two fixtures and team integration. | R05–07/R13/R19; providers disabled, no paid/public endpoint for December 8. Depends on step 1. |
+| 1. [BLU-52](https://linear.app/stevensblueprint/issue/BLU-52), [BLU-42](https://linear.app/stevensblueprint/issue/BLU-42), [BLU-57](https://linear.app/stevensblueprint/issue/BLU-57) — contract work | Luke + both teams: two task payloads and exact approval/version/error examples; BLU-42 coordinator still to be named. Separately, both teams agree a source-aware diagnostic for Demo B. | BLU-52/42 agreement precedes stable assistance clients; BLU-57 diagnostic agreement is a Demo B prerequisite. Missing coordinates are represented honestly. |
+| 2. [BLU-55](https://linear.app/stevensblueprint/issue/BLU-55), [BLU-56](https://linear.app/stevensblueprint/issue/BLU-56) — optional local assistance seam | Collin: mock API validation/fallback. Luke: typed examples/two fixtures and team integration. | R05–07/R13/R19; providers disabled. Draft mock and examples can proceed provisionally; stable clients depend on BLU-52/42 agreement. Not a demo prerequisite. |
 | 3. [BLU-28](https://linear.app/stevensblueprint/issue/BLU-28), [BLU-65](https://linear.app/stevensblueprint/issue/BLU-65), [BLU-66](https://linear.app/stevensblueprint/issue/BLU-66) — mapping demo/baseline | Bradley: reviewed shortlist and approval/export flow. Umer: independent known-good/repair scorer. | R01–03; real nonempty ZIP content; rejection/stale checks. Existing checkpoint targets shortlist Dec 4 and demo Dec 8, not full PRD delivery. |
-| 4. [BLU-58](https://linear.app/stevensblueprint/issue/BLU-58), [BLU-59](https://linear.app/stevensblueprint/issue/BLU-59), [BLU-62](https://linear.app/stevensblueprint/issue/BLU-62), [BLU-64](https://linear.app/stevensblueprint/issue/BLU-64) — validation demo | Ariel: fixture/rerun comparison. Cristiano: diagnostics/integration check. Reuse BLU-19/24/26 and BLU-60/61 work. | R04–06/R10; model-free reports, reviewed corrections and fresh check. BLU-57 diagnostic agreement is immediate dependency; full HSDS claims need BLU-13. |
+| 4. [BLU-58](https://linear.app/stevensblueprint/issue/BLU-58), [BLU-59](https://linear.app/stevensblueprint/issue/BLU-59), [BLU-62](https://linear.app/stevensblueprint/issue/BLU-62), [BLU-64](https://linear.app/stevensblueprint/issue/BLU-64) — validation demo | Ariel: fixture/rerun comparison. Cristiano: diagnostics/integration check. Reuse BLU-19/24/26 and BLU-60/61 work. | Model-free reports, reviewed corrections and fresh check; BLU-57 diagnostic agreement is an immediate dependency. |
 | 5. Proposed local lifecycle package, reviewed through [BLU-36](https://linear.app/stevensblueprint/issue/BLU-36) | Collin with both teams: SQLite/store interfaces, worker lease/deadlines, idempotency, versions/approval integration, publication/expiry and telemetry. | R03/R08–14/R19. Reuse BLU-23/10. Separate follow-on scope; do not expand December 8 BLU-55 implicitly. |
 | 6. Proposed benchmark package, reviewed through [BLU-36](https://linear.app/stevensblueprint/issue/BLU-36) | Collin with fixture reviewers/Umer: fixed 120-run harness, separate faults and latency/usage report. | R16–19 after step 5; publish manifest/build/config/results. Extend scorer where appropriate rather than replace BLU-66. |
 | 7. [BLU-52](https://linear.app/stevensblueprint/issue/BLU-52), [BLU-55](https://linear.app/stevensblueprint/issue/BLU-55), [BLU-63](https://linear.app/stevensblueprint/issue/BLU-63) — optional provider follow-up | Luke selects evaluated provider/budget; Collin supplies authorized bounded transport; domain teams supply task rules and grounding. | R05–07/R13/R15/R19; synthetic-only live tests after spend approval; default off and kill switch verified. |
@@ -326,16 +326,16 @@ Existing tickets are the sequence anchors below. References are review links, no
 | 9. [BLU-54](https://linear.app/stevensblueprint/issue/BLU-54), [BLU-53](https://linear.app/stevensblueprint/issue/BLU-53), [BLU-12](https://linear.app/stevensblueprint/issue/BLU-12) — reviewed hosted release | Collin backend release; Luke UI/known-good checkpoint and operating decision. | Actual digest/config, staging smoke, rollback and privacy/cost checks; respect existing deployment restriction. |
 | 10. Proposed durable AWS jobs and later ORUK | Infrastructure + domain teams; owners named at scope review. | Add queue/private storage after migration gate. ORUK separately approved after actual external contract confirmation. |
 
-Steps 1–4 support the current offline checkpoint; AWS diagnosis proceeds in parallel. Step 5/6 establish the full local lifecycle and reliability evidence. Step 7 enables optional inference only after evaluation/access/budget decisions. Step 9/10 are independently gated hosted expansion. Collin also owns mapping tasks; Luke must prioritize capacity and identify a reviewer/backup rather than make both teams wait on one person.
+Steps 3 and 4 are parallel offline demo tracks. Both require pinned schema and profile and a recorded validator command as evidence for December 8; Demo B also needs the BLU-57 diagnostic agreement in step 1. The optional BLU-52/55/56 assistance track and read-only AWS diagnosis proceed in parallel and do not gate either demo. Steps 5/6 propose the full local lifecycle and reliability evidence; step 7 enables optional inference only after evaluation/access/budget decisions. Steps 9/10 are independently gated hosted expansion. Collin also owns mapping tasks; Luke must prioritize capacity and identify a reviewer/backup rather than make both teams wait on one person.
 
 ### Dependencies and blockers
 
 | Needed from | Specific dependency | What it blocks / what continues |
 | --- | --- | --- |
-| Luke + domain reviewer | BLU-13 exact HSDS bundle/profile, entities/types/IDs and expectations | Final conformance claims; provisional synthetic contract/transport work continues. |
+| Luke + domain reviewer | BLU-13 exact HSDS bundle/profile, entities/types/IDs and expectations; recorded validator command | Required evidence for both December 8 demos and for claims against that setup; provisional smoke tests and transport work can continue. |
 | Bradley + Umer + steward | BLU-28/14 approved shortlist, expected contents and model-use permission | Real-data evaluation/goldens; synthetic fixtures and mock continue. |
 | Ariel + Cristiano + mapping team | BLU-57 diagnostic example and coordinates; report/approval compatibility | Real evidence integration; stub consumers can proceed. |
-| Luke + both teams | BLU-52/42 payload agreement and drafting coordinator | Prevents drift; examples are reviewable immediately. |
+| Luke + both teams | Name the open BLU-42 drafting coordinator and agree both BLU-52 payloads and examples | Stable assistance clients wait for agreement; draft mock/examples and both offline demos can proceed. |
 | Luke/account owners | Provider identity, account/quota, approved spending and retention | Paid tests; mock/no-model work is independent. |
 | AWS admin + Luke | Actual account/role/service, operating owner, budget and release approval | Hosted changes; local demo and read-only documented diagnosis continue. |
 | Luke | UI versus CLI/API boundary, who may approve corrections and capacity priorities | Final workflow authority/presentation; explicit local actor and contract demos remain provisional. |
@@ -344,7 +344,7 @@ Steps 1–4 support the current offline checkpoint; AWS diagnosis proceeds in pa
 
 | Decision | Recommendation and gate |
 | --- | --- |
-| Architecture | Approve Stage A mock then Stage B local worker/store. Keep full lifecycle separate from current endpoint deliverable. |
+| Architecture | Review the optional Stage A mock and separately decide on the Stage B local worker/store. Offline demos proceed in parallel. |
 | Load and budgets | Approve section 7/8 assumptions or revise before freezing the benchmark. Budgets are proposals, not account authorization. |
 | Provider | Evaluate Jev first under BLU-52; choose generator/hybrid only if benefit is measured. Keep paid mode off meanwhile. |
 | Data/retention | Synthetic-first; adopt proposed local-demo expiry or supply alternatives. Partner data/provider permissions require a named decision. |
