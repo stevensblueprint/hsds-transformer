@@ -83,8 +83,8 @@ def test_healthy_target_matches_running_task_and_digest():
         if operation == ("ecs", "list-tasks"):
             return ["task-1"] if "RUNNING" in args else []
         if operation == ("ecs", "describe-tasks"):
-            return {"failures": [], "tasks": [{"arn": "task-1", "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
-                    "containers": [{"name": "api", "imageDigest": "sha256:abc"}]}]}
+            return {"failures": [], "tasks": [{"arn": "task-1", "lastStatus": "RUNNING", "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
+                    "containers": [{"name": "api", "lastStatus": "RUNNING", "imageDigest": "sha256:abc"}]}]}
         if operation == ("elbv2", "describe-target-health"):
             return {"TargetHealthDescriptions": [
                 {"Target": {"Id": "10.0.0.1", "Port": 8000}, "TargetHealth": {"State": "healthy"}},
@@ -117,11 +117,73 @@ def test_duplicate_ip_and_port_do_not_claim_a_serving_digest():
         if args[:2] == ("ecs", "list-tasks"):
             return ["a", "b"] if "RUNNING" in args else []
         if args[:2] == ("ecs", "describe-tasks"):
-            return {"tasks": [{"arn": arn, "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
-                               "containers": [{"name": "api", "imageDigest": "sha256:" + arn}]} for arn in ("a", "b")]}
+            return {"tasks": [{"arn": arn, "lastStatus": "RUNNING", "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
+                               "containers": [{"name": "api", "lastStatus": "RUNNING", "imageDigest": "sha256:" + arn}]} for arn in ("a", "b")]}
         if args[:2] == ("elbv2", "describe-target-health"):
             return {"TargetHealthDescriptions": [{"Target": {"Id": "10.0.0.1", "Port": 80}, "TargetHealth": {"State": "healthy"}}]}
         return base(region, profile, *args)
     correlation = collect("r", None, "c", "s", "123456789012", call)["target_task_correlation"][0]
     assert correlation["status"] == "unknown"
     assert "digest" not in correlation
+
+
+def correlation_report(task, *, target=None):
+    base = fake_aws([])
+    def call(region, profile, *args):
+        if args[:2] == ("ecs", "describe-services"):
+            return {"services": [{"loadBalancers": [{"targetGroupArn": "tg", "containerName": "api", "containerPort": 80}]}]}
+        if args[:2] == ("ecs", "list-tasks"):
+            return ["task-1"] if "RUNNING" in args else []
+        if args[:2] == ("ecs", "describe-tasks"):
+            return {"tasks": [task]}
+        if args[:2] == ("elbv2", "describe-target-health"):
+            return {"TargetHealthDescriptions": [target or {"Target": {"Id": "10.0.0.1", "Port": 80}, "TargetHealth": {"State": "healthy"}}]}
+        return base(region, profile, *args)
+    return collect("r", None, "c", "s", "123456789012", call)
+
+
+def running_task():
+    return {"arn": "task-1", "lastStatus": "RUNNING",
+            "attachments": [{"details": [{"name": "privateIPv4Address", "value": "10.0.0.1"}]}],
+            "containers": [{"name": "api", "lastStatus": "RUNNING", "imageDigest": "sha256:abc"}]}
+
+
+@pytest.mark.parametrize("field", ["attachments", "containers"])
+def test_null_task_collections_are_unknown(field):
+    task = running_task()
+    task[field] = None
+    assert correlation_report(task)["target_task_correlation"][0]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("field", ["networkInterfaces", "networkBindings"])
+def test_null_container_collections_do_not_crash(field):
+    task = running_task()
+    task["containers"][0][field] = None
+    assert correlation_report(task)["target_task_correlation"][0]["status"] == "matched"
+
+
+@pytest.mark.parametrize("task_status,container_status", [("PENDING", "RUNNING"), ("RUNNING", "STOPPED"), (None, "RUNNING"), ("RUNNING", None)])
+def test_target_requires_running_task_and_container(task_status, container_status):
+    task = running_task()
+    task["lastStatus"] = task_status
+    task["containers"][0]["lastStatus"] = container_status
+    assert correlation_report(task)["target_task_correlation"][0]["status"] == "unknown"
+
+
+def test_target_must_match_configured_container_and_port():
+    task = running_task()
+    task["containers"].append({"name": "other", "lastStatus": "RUNNING", "networkBindings": [{"containerPort": 80, "hostPort": 80}]})
+    task["containers"][0]["networkBindings"] = [{"containerPort": 80, "hostPort": 81}]
+    assert correlation_report(task)["target_task_correlation"][0]["status"] == "unknown"
+
+
+def test_null_service_and_nested_health_collections_do_not_crash():
+    base = fake_aws([])
+    def call(region, profile, *args):
+        if args[:2] == ("ecs", "describe-services"):
+            return {"services": None}
+        return base(region, profile, *args)
+    assert collect("r", None, "c", "s", "123456789012", call)["status"] == "incomplete"
+    task = running_task()
+    task["attachments"] = [{"details": None}]
+    assert correlation_report(task, target={"Target": None, "TargetHealth": None})["target_task_correlation"][0]["status"] == "unknown"

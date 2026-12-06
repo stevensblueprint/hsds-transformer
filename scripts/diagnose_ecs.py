@@ -29,15 +29,22 @@ def correlate_targets(report, load_balancers):
                 complete = False
                 continue
             tasks.extend(batch["tasks"])
-        if {task.get("arn") for task in tasks} != set(running_list):
+        if any(not isinstance(task, dict) for task in tasks):
+            complete = False
+            tasks = [task for task in tasks if isinstance(task, dict)]
+        if len(tasks) != len(running_list) or {task.get("arn") for task in tasks} != set(running_list):
             complete = False
         for task in tasks:
+            if not task.get("lastStatus"):
+                complete = False
             if not isinstance(task.get("containers"), list) or not task["containers"]:
                 complete = False
+            if any(not container.get("lastStatus") or not container.get("name") for container in task.get("containers") or []):
+                complete = False
             if not any(detail.get("name") == "privateIPv4Address" and detail.get("value")
-                       for attachment in task.get("attachments", []) for detail in attachment.get("details", [])) and not any(
-                           interface.get("privateIpv4Address") for container in task.get("containers", [])
-                           for interface in container.get("networkInterfaces", [])):
+                       for attachment in task.get("attachments") or [] for detail in attachment.get("details") or []) and not any(
+                           interface.get("privateIpv4Address") for container in task.get("containers") or []
+                           for interface in container.get("networkInterfaces") or []):
                 complete = False
 
     results = []
@@ -47,16 +54,19 @@ def correlate_targets(report, load_balancers):
             results.append({"target_group": lb.get("targetGroupArn"), "status": "unknown", "reason": "target health unavailable"})
             continue
         for target in health["TargetHealthDescriptions"]:
-            endpoint = target.get("Target", {})
-            state = target.get("TargetHealth", {}).get("State")
+            endpoint = target.get("Target") or {}
+            state = (target.get("TargetHealth") or {}).get("State")
             matches = []
             for task in tasks:
-                ips = {detail.get("value") for attachment in task.get("attachments", [])
-                       for detail in attachment.get("details", []) if detail.get("name") == "privateIPv4Address"}
-                for container in task.get("containers", []):
-                    ips_for_container = ips | {interface.get("privateIpv4Address") for interface in container.get("networkInterfaces", [])}
-                    ports = {binding.get("hostPort") for binding in container.get("networkBindings", [])}
-                    if not ports and container.get("name") == lb.get("containerName"):
+                ips = {detail.get("value") for attachment in task.get("attachments") or []
+                       for detail in attachment.get("details") or [] if detail.get("name") == "privateIPv4Address"}
+                for container in task.get("containers") or []:
+                    if task.get("lastStatus") != "RUNNING" or container.get("lastStatus") != "RUNNING" or not lb.get("containerName") or container.get("name") != lb.get("containerName") or not lb.get("containerPort"):
+                        continue
+                    ips_for_container = ips | {interface.get("privateIpv4Address") for interface in container.get("networkInterfaces") or []}
+                    ports = {binding.get("hostPort") for binding in container.get("networkBindings") or []
+                             if binding.get("containerPort") == lb.get("containerPort")}
+                    if not container.get("networkBindings"):
                         ports.add(lb.get("containerPort"))
                     if endpoint.get("Id") and endpoint.get("Port") and endpoint["Id"] in ips_for_container and endpoint["Port"] in ports:
                         matches.append((task, container))
@@ -93,7 +103,7 @@ def collect(region, profile, cluster, service, expected_account, call=aws):
     services = check("service", "ecs", "describe-services", "--cluster", cluster,
                      "--services", service, "--query",
                      "{failures:failures,services:services[].{arn:serviceArn,desired:desiredCount,running:runningCount,pending:pendingCount,taskDefinition:taskDefinition,capacity:capacityProviderStrategy,deployments:deployments[].{status:status,rolloutState:rolloutState,failedTasks:failedTasks},events:events[:10],loadBalancers:loadBalancers}}")
-    if not services or services.get("failures") or len(services.get("services", [])) != 1:
+    if not services or services.get("failures") or len(services.get("services") or []) != 1:
         report["errors"].append({"check": "service", "action": "Confirm cluster/service identifiers and ecs:DescribeServices access"})
         return report
     for status in ("RUNNING", "STOPPED"):
@@ -111,11 +121,11 @@ def collect(region, profile, cluster, service, expected_account, call=aws):
                 check(f"{status.lower()}_tasks_{offset // 100}", "ecs", "describe-tasks",
                       "--cluster", cluster, "--tasks", *listed[offset:offset + 100],
                       "--query", "{failures:failures,tasks:tasks[].{arn:taskArn,taskDefinition:taskDefinitionArn,lastStatus:lastStatus,health:healthStatus,stopCode:stopCode,stoppedReason:stoppedReason,attachments:attachments[].{details:details},containers:containers[].{name:name,image:image,imageDigest:imageDigest,lastStatus:lastStatus,exitCode:exitCode,reason:reason,networkInterfaces:networkInterfaces,networkBindings:networkBindings}}}")
-    for index, lb in enumerate(services["services"][0].get("loadBalancers", [])):
+    for index, lb in enumerate(services["services"][0].get("loadBalancers") or []):
         if lb.get("targetGroupArn"):
             check(f"target_health_{index}", "elbv2", "describe-target-health",
                   "--target-group-arn", lb["targetGroupArn"])
-    correlate_targets(report, services["services"][0].get("loadBalancers", []))
+    correlate_targets(report, services["services"][0].get("loadBalancers") or [])
     if not report["errors"]:
         report["status"] = "captured_review_required"
     return report
