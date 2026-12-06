@@ -18,6 +18,8 @@ from .assistance_access import AccessDenied, LocalAccess
 
 VERSION = "0.1-provisional"
 MAX_BYTES = 16384
+# Diagnostic results repeat each finding and add a fixed review instruction.
+MAX_RESULT_BYTES = 2 * MAX_BYTES
 TIMEOUT_SECONDS = 1.0
 logger = logging.getLogger("hsds.assistance")
 Identifier = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")]
@@ -147,7 +149,7 @@ async def mock_provider(payload: MappingRequest | DiagnosticRequest) -> str:
 
 
 def validate_result(payload, raw):
-    if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_BYTES:
+    if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_RESULT_BYTES:
         raise ValueError("invalid output size")
     model = MappingResult if isinstance(payload, MappingRequest) else DiagnosticResult
     result = model.model_validate_json(raw)
@@ -265,7 +267,7 @@ def create_app(*, mode=None, provider=mock_provider, timeout=TIMEOUT_SECONDS, ac
             access.authorize(user, payload.task)
             # Conservative local work quota, not measured model tokens. Zero-cost
             # mock is the only runtime adapter; real pricing must be approved first.
-            access.ledger.reserve(attempt_id, user.user_id, len(body) + MAX_BYTES, 0)
+            access.ledger.reserve(attempt_id, user.user_id, len(body) + MAX_RESULT_BYTES, 0)
             try:
                 raw = await asyncio.wait_for(provider(payload), timeout=timeout)
                 result = validate_result(payload, raw)

@@ -100,7 +100,7 @@ Add a `limits` object alongside `users` to override these development defaults:
 | --- | --- | --- |
 | user_daily_requests / total_daily_requests | 100 / 500 | Accepted adapter attempts per UTC admission day |
 | user_minute_requests / total_minute_requests | 10 / 60 | Accepted attempts in the trailing 60 seconds |
-| user_daily_token_budget / total_daily_token_budget | 1,000,000 / 10,000,000 | Conservative reserved work units; input bytes plus 16,384 output units per attempt, not measured model token counts |
+| user_daily_token_budget / total_daily_token_budget | 1,000,000 / 10,000,000 | Conservative reserved work units; input bytes plus 32,768 output units per attempt, not measured model token counts |
 | user_daily_microusd / total_daily_microusd | 0 / 0 | Dollar caps in integer millionths of a USD; positive-cost reservations fail by default |
 | user_concurrent / total_concurrent | 2 / 4 | Active adapter reservations across all processes sharing the ledger |
 
@@ -205,7 +205,7 @@ approval/version storage belongs to the shared lifecycle work.
 | Valid mock result | 200 available | Show as a reviewable candidate only |
 
 Input is byte-bounded while streaming, regardless of Content-Length. Output is
-bounded to 16 KiB before JSON parsing; the in-process mock itself is bounded by
+bounded to 32 KiB before JSON parsing; the in-process mock itself is bounded by
 the schema sizes. Concurrency is counted in the shared local ledger, with zero
 retries. Cancellation/timeout releases the slot and returns no late
 result. The timeout governs adapter execution, not slow HTTP upload/transport;

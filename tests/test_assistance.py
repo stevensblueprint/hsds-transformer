@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 from fastapi.testclient import TestClient as BaseTestClient
 
-from src.api.assistance import MAX_BYTES, RESPONSE, create_app, mock_provider
+from src.api.assistance import MAX_BYTES, MAX_RESULT_BYTES, RESPONSE, create_app, mock_provider
 
 TEST_TOKEN = "a" * 43
 
@@ -77,6 +77,23 @@ def test_diagnostics_preserve_evidence_without_claiming_validity(diagnostic):
     assert "validity" not in body and "corrections" not in body["result"]
 
 
+def test_near_limit_diagnostics_return_all_evidence(diagnostic):
+    diagnostic["findings"] = [
+        {"evidence_id": f"{i:02d}" + "e" * 126, "record_id": "r" * 128,
+         "field": "f" * 128, "rule_id": "u" * 128}
+        for i in range(25)
+    ]
+    assert len(json.dumps(diagnostic).encode()) < MAX_BYTES
+    with TestClient(create_app(mode="mock")) as client:
+        response = client.post("/v0/assist", json=diagnostic)
+    body = response.json()
+    assert response.status_code == 200
+    assert body["status"] == "available"
+    assert [{k: v for k, v in item.items() if k != "next_step"}
+            for item in body["result"]["explanations"]] == diagnostic["findings"]
+    assert RESPONSE.validate_json(response.content).status == "available"
+
+
 def test_default_disabled_and_no_network_provider_selector(monkeypatch, mapping):
     monkeypatch.delenv("HSDS_ASSISTANCE_MODE", raising=False)
     with TestClient(create_app()) as client:
@@ -111,7 +128,7 @@ def test_media_size_malformed_and_chunked_limits():
         assert response.status_code == 413
 
 
-@pytest.mark.parametrize("raw", ["not-json", "{}", "x" * (MAX_BYTES + 1),
+@pytest.mark.parametrize("raw", ["not-json", "{}", pytest.param("x" * (MAX_RESULT_BYTES + 1), id="oversized"),
     '{"task":"mapping_suggestions","suggestions":[{"source_field":"other","target_field":"name"}],"abstained_fields":[]}',
     '{"task":"mapping_suggestions","suggestions":[],"abstained_fields":["name","unknown"],"approved":true}',
     '{"task":"diagnostic_explanation","explanations":[]}',
