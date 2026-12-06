@@ -29,11 +29,15 @@ def _relative_path(info: zipfile.ZipInfo) -> Path:
     name = info.filename
     parts = PurePosixPath(name).parts
     if (
-        not parts or "\x00" in info.orig_filename or "\\" in name
+        not parts or "\x00" in info.orig_filename or "\\" in info.orig_filename
         or PurePosixPath(name).is_absolute() or PureWindowsPath(name).drive
         or ".." in parts
     ):
         raise HTTPException(422, "Zip member path must stay within the upload folder")
+    # Windows may report an oversized component as ENOENT instead of
+    # ENAMETOOLONG, so reject it before attempting filesystem operations.
+    if any(len(part) > 255 for part in parts):
+        raise HTTPException(422, "Zip member path is too long; shorten folder and file names")
     mode = stat.S_IFMT(info.external_attr >> 16)
     if mode not in (0, stat.S_IFREG, stat.S_IFDIR):
         raise HTTPException(422, "Zip entries must be regular files or directories")

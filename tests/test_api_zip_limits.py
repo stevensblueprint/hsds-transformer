@@ -14,6 +14,14 @@ def archive_bytes(entries, compression=zipfile.ZIP_STORED):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression) as archive:
         for name, data in entries:
+            if isinstance(name, str):
+                # ZipInfo normalizes Windows separators when constructed; preserve
+                # the requested member name to test the archive's actual bytes.
+                info = zipfile.ZipInfo(name)
+                info.filename = name
+                info.orig_filename = name
+                info.compress_type = compression
+                name = info
             archive.writestr(name, data)
     return buffer.getvalue()
 
