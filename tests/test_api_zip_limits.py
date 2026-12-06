@@ -14,6 +14,14 @@ def archive_bytes(entries, compression=zipfile.ZIP_STORED):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression) as archive:
         for name, data in entries:
+            if isinstance(name, str):
+                # ZipInfo normalizes Windows separators when constructed; preserve
+                # the requested member name to test the archive's actual bytes.
+                info = zipfile.ZipInfo(name)
+                info.filename = name
+                info.orig_filename = name
+                info.compress_type = compression
+                name = info
             archive.writestr(name, data)
     return buffer.getvalue()
 
@@ -154,6 +162,32 @@ def test_overlong_member_path_rejected_without_echoing_input(client, tmp_path):
     response = post(client, archive_bytes([("x" * 256, b"a")]))
     assert response.status_code == 422
     assert response.json()["detail"] == "Zip member path is too long; shorten folder and file names"
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["\U0001f600" * 128, "folder/" + "a" * 254 + "\U0001f600"], ids=["emoji", "nested-mixed"])
+def test_overlong_utf16_component_rejected(client, tmp_path, name):
+    response = post(client, archive_bytes([(name, b"a")]))
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Zip member path is too long; shorten folder and file names"
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", [
+    pytest.param("a" * 251 + ".txt", id="ascii"),
+    pytest.param("\U0001f600" * 125 + "a.txt", id="unicode"),
+])
+def test_255_utf16_unit_component_passes_validation(client, tmp_path, name):
+    import stat
+
+    # A subsequent invalid entry proves validation passed the boundary name,
+    # without depending on filesystem byte limits or Windows full-path limits.
+    link = zipfile.ZipInfo("link")
+    link.create_system = 3
+    link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    response = post(client, archive_bytes([(name, b"a"), (link, b"target")]))
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Zip entries must be regular files or directories"
     assert list(tmp_path.iterdir()) == []
 
 
