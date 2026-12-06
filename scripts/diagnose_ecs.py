@@ -121,11 +121,14 @@ def collect(region, profile, cluster, service, expected_account, call=aws):
                 check(f"{status.lower()}_tasks_{offset // 100}", "ecs", "describe-tasks",
                       "--cluster", cluster, "--tasks", *listed[offset:offset + 100],
                       "--query", "{failures:failures,tasks:tasks[].{arn:taskArn,taskDefinition:taskDefinitionArn,lastStatus:lastStatus,health:healthStatus,stopCode:stopCode,stoppedReason:stoppedReason,attachments:attachments[].{details:details},containers:containers[].{name:name,image:image,imageDigest:imageDigest,lastStatus:lastStatus,exitCode:exitCode,reason:reason,networkInterfaces:networkInterfaces,networkBindings:networkBindings}}}")
-    for index, lb in enumerate(services["services"][0].get("loadBalancers") or []):
+    load_balancers = services["services"][0].get("loadBalancers")
+    if load_balancers is None:
+        report["errors"].append({"check": "load_balancers", "action": "Load balancer evidence is unavailable"})
+    for index, lb in enumerate(load_balancers or []):
         if lb.get("targetGroupArn"):
             check(f"target_health_{index}", "elbv2", "describe-target-health",
                   "--target-group-arn", lb["targetGroupArn"])
-    correlate_targets(report, services["services"][0].get("loadBalancers") or [])
+    correlate_targets(report, load_balancers or [])
     if not report["errors"]:
         report["status"] = "captured_review_required"
     return report

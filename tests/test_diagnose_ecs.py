@@ -187,3 +187,16 @@ def test_null_service_and_nested_health_collections_do_not_crash():
     task = running_task()
     task["attachments"] = [{"details": None}]
     assert correlation_report(task, target={"Target": None, "TargetHealth": None})["target_task_correlation"][0]["status"] == "unknown"
+
+
+def test_null_load_balancers_leave_capture_incomplete():
+    base = fake_aws([])
+
+    def call(region, profile, *args):
+        if args[:2] == ("ecs", "describe-services"):
+            return {"services": [{"loadBalancers": None}]}
+        return base(region, profile, *args)
+
+    report = collect("r", None, "c", "s", "123456789012", call)
+    assert report["status"] == "incomplete"
+    assert any(error["check"] == "load_balancers" for error in report["errors"])
