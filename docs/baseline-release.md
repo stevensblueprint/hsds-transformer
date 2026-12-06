@@ -11,8 +11,10 @@ below. This document grants no deployment or publication permission.
 
 Inspected main: `c4669486e582a4b46a73f72e9982498f83898875` on 2026-11-03.
 
-- [ECR workflow](../.github/workflows/deploy.yml) builds and pushes timestamp/short-SHA
-  tags and `latest`; it does not update or inspect a running service.
+- At the inspection date, the ECR workflow used timestamp/short-SHA tags. The
+  current [ECR workflow](../.github/workflows/deploy.yml) publishes the tested
+  image under the full commit SHA and `latest`; it still does not update or
+  inspect a running service. See the [proposed ECS release runbook](ecs-release-design.md).
 - [GHCR workflow](../.github/workflows/build.yml) smokes a locally built Compose
   container, then separately builds and publishes SHA and `latest` tags. This does
   not establish which digest is running in the baseline environment.
