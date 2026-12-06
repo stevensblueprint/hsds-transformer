@@ -34,9 +34,10 @@ def _relative_path(info: zipfile.ZipInfo) -> Path:
         or ".." in parts
     ):
         raise HTTPException(422, "Zip member path must stay within the upload folder")
-    # Windows may report an oversized component as ENOENT instead of
-    # ENAMETOOLONG, so reject it before attempting filesystem operations.
-    if any(len(part) > 255 for part in parts):
+    # Windows counts UTF-16 code units and may report an oversized component
+    # as ENOENT instead of ENAMETOOLONG. Apply this portable cap before I/O;
+    # filesystems with stricter byte limits can still reject shorter names.
+    if any(sum(2 if ord(char) > 0xFFFF else 1 for char in part) > 255 for part in parts):
         raise HTTPException(422, "Zip member path is too long; shorten folder and file names")
     mode = stat.S_IFMT(info.external_attr >> 16)
     if mode not in (0, stat.S_IFREG, stat.S_IFDIR):
