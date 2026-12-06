@@ -7,6 +7,20 @@ limits are included; no approved provider or spending budget is inferred.
 
 ## Run and demonstrate
 
+For an automated loopback demonstration, run from the repository root:
+
+```powershell
+uv run --locked --extra api python scripts/smoke_local_assistance.py
+uv run --locked --extra api python -m pytest tests/test_assistance.py tests/test_assistance_access.py -q
+```
+
+The smoke runner starts its own loopback server, uses the checked-in synthetic
+fixtures and disposable credentials and ledger, checks the actual response
+contents, and stops the server and removes its temporary directory. The test
+suite injects invalid adapter output and a timeout in process; those failures
+are not selectable through the running HTTP API. See
+[local smoke evidence](local-assistance-evidence.md) for one observed run.
+
 Use the repository's Python 3.13 environment with API and test dependencies
 (`uv sync --locked --extra api` with the pinned uv 0.11.21; the default dev
 dependency group supplies tests, matching CI).
