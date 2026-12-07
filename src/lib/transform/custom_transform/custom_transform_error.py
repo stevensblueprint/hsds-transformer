@@ -33,9 +33,12 @@ class CustomTransformError(Exception):
         row_index: int | None = None,
         stage: str | None = None,
         cause: BaseException | None = None,
+        diagnostics: list | None = None,
         **context: Any,
     ) -> None:
         super().__init__(message)
+        # Structured findings travel with the error but stay out of str(self).
+        self.diagnostics = list(diagnostics or [])
         self.message = message
         self.function_name = function_name
         self.row_index = row_index

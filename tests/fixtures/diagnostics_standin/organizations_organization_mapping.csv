@@ -1,0 +1,4 @@
+path,input_field,split,strip,transform
+,,,,
+id,id,,,
+name,name,,,titlecase
