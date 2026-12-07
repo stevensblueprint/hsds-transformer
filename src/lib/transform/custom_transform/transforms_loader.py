@@ -4,6 +4,12 @@ import importlib.util
 from pathlib import Path
 from typing import Callable
 
+from ..diagnostics import Diagnostic, DiagnosticError, column_of
+
+
+def _filename(path) -> str | None:
+    return Path(str(path)).name if path else None
+
 
 def load_transforms_registry_if_available(module_path: str | Path | None):
     """No path opts out; an explicitly supplied invalid path is an error."""
@@ -56,9 +62,19 @@ def validate_mapping_transforms(mapping, registry, **context):
                     if not callable(registry.get_transform(name)):
                         raise ValueError("Transform implementation must be callable")
                 except Exception as exc:
-                    raise ValueError(
+                    mapping_file = context.get("mapping_file")
+                    raise DiagnosticError(
                         f"Invalid custom transform {name!r} for {mapping['path']!r} "
-                        f"({location}): {exc}"
+                        f"({location}): {exc}",
+                        [Diagnostic(
+                            code="invalid_transform",
+                            message=f"Custom transform {name!r} cannot be used: {exc}",
+                            stage="mapping",
+                            source_file=_filename(context.get("source_file")),
+                            column=column_of(mapping["path"]),
+                            rule=name if isinstance(name, str) else None,
+                            mapping_file=_filename(mapping_file),
+                        )],
                     ) from exc
         else:
             for value in mapping.values():

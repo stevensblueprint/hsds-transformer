@@ -6,6 +6,8 @@ from .relationships import identify_parent_relationships
 from .logger import TransformerLog, transformer_log
 from .relations import HSDS_RELATIONS
 from .custom_transform.transforms_loader import TransformsRegistry, validate_mapping_transforms
+from .custom_transform.custom_transform_error import CustomTransformError
+from .diagnostics import DiagnosticError, DiagnosticsCollector
 from typing import Dict, List, Tuple, Any, Optional
 from uuid import UUID, uuid5
 
@@ -20,11 +22,17 @@ def build_collections(
     data_directory: str,
     custom_transforms_registry: Optional[TransformsRegistry] = None,
     *, log: TransformerLog | None = None,
+    diagnostics: DiagnosticsCollector | None = None,
 ):
     """
     From multiple mapping and input CSV files, returns a list of tuples like: [("organization", [dicts]), ("location", [dicts]), ...]
     Each mapping file name MUST follow this format: "<input_file_name>_<object_type>_mapping.csv
     This function pairs each input CSV with its correspodning mapping file and converts flat CSV rows into nested dictionaries
+
+    Without ``diagnostics`` the first failed check raises, as before. With a
+    collector, every finding is recorded and one DiagnosticError is raised at the end.
+    shortcut: CSV only and output-path conflicts in parse_nested_mapping still fail fast;
+    add collect mode to build_collections_from_json and that check when a fixture needs them.
     """
     log = log if log is not None else transformer_log
     log.section("Build Collections")
@@ -63,33 +71,40 @@ def build_collections(
             object_type = "service_at_location"
 
         mapping, filter_spec = parse_nested_mapping(str(mapping_file), input_name)
-        validate_mapping_transforms(
-            mapping, custom_transforms_registry, mapping_file=mapping_file.name
-        )
-
         input_file = data_directory / f"{input_name}.csv" # Uses the extracted name to find the corresponding input CSV file
 
-        # Skips this mapping if the matching input CSV doesn't exist
-        if not input_file.exists():
-            continue
-        
-        # Parses through input CSV rows and returns something like [{"organizations": {"id": "1", "name": "Blueprint"}}, ...]
-        input_rows = parse_input_csv(str(input_file), input_name)
-        
-        if not input_rows:
-            print(f"Warning: Input file '{input_file.name}' is empty or has no valid rows. Skipping.")
-            continue
+        try:
+            validate_mapping_transforms(
+                mapping, custom_transforms_registry, mapping_file=mapping_file.name
+            )
 
-        if not mapping:
-            print(f"Warning: Mapping file '{mapping_file.name}' is empty or invalid. Skipping.")
-            continue
+            # Skips this mapping if the matching input CSV doesn't exist
+            if not input_file.exists():
+                continue
 
-        validate_mapping_against_parsed_data(
-            mapping_spec=mapping,
-            input_rows=input_rows,
-            filename=input_name,
-            mapping_file=mapping_file.name,
-        )
+            # Parses through input CSV rows and returns something like [{"organizations": {"id": "1", "name": "Blueprint"}}, ...]
+            input_rows = parse_input_csv(str(input_file), input_name)
+
+            if not input_rows:
+                print(f"Warning: Input file '{input_file.name}' is empty or has no valid rows. Skipping.")
+                continue
+
+            if not mapping:
+                print(f"Warning: Mapping file '{mapping_file.name}' is empty or invalid. Skipping.")
+                continue
+
+            validate_mapping_against_parsed_data(
+                mapping_spec=mapping,
+                input_rows=input_rows,
+                filename=input_name,
+                mapping_file=mapping_file.name,
+            )
+        except DiagnosticError as err:
+            if diagnostics is None:
+                raise
+            # shortcut: a broken mapping hides its file's row-level defects; report them once a correction rerun (T6) exists.
+            diagnostics.capture(err)
+            continue
 
         prepared.append((input_file, mapping_file, input_name, object_type, input_rows, mapping, filter_spec))
 
@@ -105,14 +120,21 @@ def build_collections(
                 nested_map_filter = {"path": f"{input_name}.{column_name}", "value": match_value}
 
         for row_index, row in enumerate(input_rows):
-            mapped_dictionary = nested_map(
-                row,
-                mapping,
-                filter_spec=nested_map_filter,
-                transreg=custom_transforms_registry,
-                row_index=row_index,
-                source_file=str(input_file), mapping_file=str(mapping_file),
-            )
+            try:
+                mapped_dictionary = nested_map(
+                    row,
+                    mapping,
+                    filter_spec=nested_map_filter,
+                    transreg=custom_transforms_registry,
+                    row_index=row_index,
+                    source_file=str(input_file), mapping_file=str(mapping_file),
+                )
+            except CustomTransformError as err:
+                if diagnostics is None or not err.diagnostics:
+                    raise
+                # shortcut: nested_map stops at a row's first failure, so one finding per row; collect per field if fixtures need more.
+                diagnostics.capture(err)
+                continue
             if mapped_dictionary is not None:
                 objects.append(mapped_dictionary)
 
@@ -122,6 +144,13 @@ def build_collections(
         else:
             results.append((object_type, objects)) # Adds tuple of object type and list of dictionaries. For example: ("organization", [{x}, {y}, ...])
         log.log(f"  {object_type}: {len(objects)} object(s) from {input_file.name}")
+
+    # Collect mode still fails the run, so no partial output is ever written.
+    if diagnostics is not None and len(diagnostics):
+        log.log(f"Validation found {len(diagnostics)} issue(s)")
+        raise DiagnosticError(
+            f"Validation found {len(diagnostics)} issue(s).", diagnostics.diagnostics
+        )
 
     # Summary of build_collections
     total_objects = sum(len(objs) for _, objs in results)

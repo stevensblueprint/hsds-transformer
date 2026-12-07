@@ -1,0 +1,7 @@
+path,input_field,split,strip,transform
+,,,,
+id,id,,,
+organization_id,organization_id,,,
+name,name,,,
+fees_description,Fees,,,
+email,Email,,,

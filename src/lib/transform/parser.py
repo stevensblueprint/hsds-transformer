@@ -2,6 +2,8 @@ import csv
 import os
 from typing import Any, Dict
 
+from .diagnostics import Diagnostic, DiagnosticError
+
 
 def validate_mapping_target(current_level, part, is_last, output_path, mapping_file):
     """Reject duplicate leaves, leaf/parent conflicts and object/array mismatches."""
@@ -187,10 +189,32 @@ def validate_mapping_against_parsed_data(
     Check that every column referenced in a mapping exists in the original file
     This uses already parsed data instead of reopening CSVs
     """
+    missing = find_missing_columns(
+        mapping_spec, input_rows, filename, mapping_file, input_extension
+    )
+    if missing:
+        # Finds any columns that the mapping wants that aren't in the file
+        missing_str = ", ".join(d.column for d in missing)
+        raise DiagnosticError(
+            "Invalid mapping: these columns are referenced in "
+            f"'{mapping_file}' for input '{filename}.{input_extension}' "
+            f"but do not exist in the input data: {missing_str}",
+            missing,
+        )
+
+
+def find_missing_columns(
+    mapping_spec: Dict[str, Any],
+    input_rows: list[dict],
+    filename: str,
+    mapping_file: str,
+    input_extension: str = "csv",
+) -> list[Diagnostic]:
+    """One diagnostic per mapped column that the input data does not have."""
 
     if not input_rows:
         # Base case
-        return
+        return []
 
     # Gets the first row to use as a structure example
     first_row = input_rows[0]
@@ -205,9 +229,10 @@ def validate_mapping_against_parsed_data(
 
     original_fields = {str(k).strip() for k in data_row.keys() if str(k).strip()}
 
-    referenced_cols: set[str] = set()
+    # column -> first output path that uses it, in mapping syntax (e.g. "phones[].number")
+    referenced_cols: dict[str, str] = {}
 
-    def walk(node: Any) -> None:
+    def walk(node: Any, target: str) -> None:
         # Recursively "walk" through the mapping and pick out any path fields
         if isinstance(node, dict):
             if "path" in node:
@@ -225,23 +250,27 @@ def validate_mapping_against_parsed_data(
                     if full.startswith(prefix):
                         col = full[len(prefix):]
                         if col:
-                            referenced_cols.add(col.strip())
+                            referenced_cols.setdefault(col.strip(), target)
             # Recursively run in children
-            for v in node.values():
-                walk(v)
+            for k, v in node.items():
+                walk(v, f"{target}.{k}" if target else k)
         elif isinstance(node, list):
             for item in node:
-                walk(item)
+                walk(item, f"{target}[]")
 
-    walk(mapping_spec)
+    walk(mapping_spec, "")
 
-    missing = sorted(col for col in referenced_cols if col not in original_fields)
-
-    if missing:
-        # Finds any columns that the mapping wants that aren't in the file
-        missing_str = ", ".join(missing)
-        raise ValueError(
-            "Invalid mapping: these columns are referenced in "
-            f"'{mapping_file}' for input '{filename}.{input_extension}' "
-            f"but do not exist in the input data: {missing_str}"
+    return [
+        Diagnostic(
+            code="missing_column",
+            message=f"Column {col!r} is used by the mapping but is not in the input data.",
+            stage="mapping",
+            source_file=f"{filename}.{input_extension}",
+            column=col,
+            target_path=referenced_cols[col],
+            rule="column_exists",
+            mapping_file=os.path.basename(mapping_file),
         )
+        for col in sorted(referenced_cols)
+        if col not in original_fields
+    ]

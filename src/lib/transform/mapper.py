@@ -1,9 +1,11 @@
 from __future__ import annotations
+import os
 from typing import Any, Dict, List
 from glom import glom
 from .relations import HSDS_RELATIONS
 from .custom_transform.transforms_loader import TransformsRegistry, validate_mapping_transforms
 from .custom_transform.custom_transform_error import CustomTransformError
+from .diagnostics import Diagnostic, column_of
 
 """
 NESTED_MAP: deals with layer 1 - essentially moving from a flat spreadsheet/csv into a nested format with potentially
@@ -127,10 +129,28 @@ def nested_map(data: Any, mapping_spec: Dict[str, Any],
             """Apply a named custom transform from the registry if specified."""
             if transreg is not None and "transform" in value and value["transform"]:
                 function_name = value["transform"]
+                mapping_path = input_path if input_path is not None else value.get("path")
+
+                def diagnostic(reason):
+                    return Diagnostic(
+                        code="transform_failed",
+                        message=f"Custom transform {function_name!r} rejected the value: {reason}",
+                        stage="transform",
+                        source_file=os.path.basename(source_file) if source_file else None,
+                        row_index=row_index,
+                        column=column_of(mapping_path),
+                        rule=function_name,
+                        # The raw cell, not the split/stripped value the transform saw.
+                        evidence=glom(root_data, mapping_path, default=None) if isinstance(mapping_path, str) else None,
+                        mapping_file=os.path.basename(mapping_file) if mapping_file else None,
+                    )
+
                 try:
                     transform_fn = transreg.get_transform(function_name)
                     val = transform_fn(val)
-                except CustomTransformError:
+                except CustomTransformError as err:
+                    if not err.diagnostics:
+                        err.diagnostics = [diagnostic(err.message)]
                     raise
                 except Exception as exc:
                     raise CustomTransformError(
@@ -138,7 +158,8 @@ def nested_map(data: Any, mapping_spec: Dict[str, Any],
                         function_name=function_name,
                         row_index=row_index,
                         cause=exc,
-                        mapping_path=input_path if input_path is not None else value.get("path"),
+                        diagnostics=[diagnostic(exc)],
+                        mapping_path=mapping_path,
                         source_file=source_file,
                         mapping_file=mapping_file,
                     ) from exc
