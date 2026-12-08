@@ -1,0 +1,10 @@
+{
+  "status": "synthetic repair, agreed for the harness demo",
+  "problem": "The email row reads from the Website column, so every organization gets its website as its email.",
+  "mapping_file": "clean_orgs_organization_mapping.csv",
+  "edit": {
+    "replace": "email,Website,,",
+    "with": "email,Email,,"
+  },
+  "expected_changed_fields": ["email"]
+}

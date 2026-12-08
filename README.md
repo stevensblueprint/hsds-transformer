@@ -199,6 +199,18 @@ uv run --locked --extra api python -m src.cli.main data\sanity_check
 ```
 
 ### Unit Tests
+
+### Scoring harness (BLU-66)
+
+Model-off check that runs reviewed fixtures through the real local `/transform` path and compares the returned ZIP against hand-written expected output.
+
+```bash
+uv run --locked --extra api python -m pytest tests/test_scoring_harness.py -v
+```
+
+Fixtures live in `tests/fixtures/scoring/<case>/`: `input/` (source + approved mapping), `expected.json` (hand-written, with review status), and optional `repair/` (broken mapping + the one agreed edit).
+
+
 Run the full pytest suite with the locked development dependencies:
 
 ```bash
