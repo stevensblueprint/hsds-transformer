@@ -1,0 +1,40 @@
+{
+  "fixture": "clean_orgs",
+  "review": {
+    "status": "pending review",
+    "written_by": "Umer",
+    "reviewer": null,
+    "how_written": "By hand from the approved mapping in input/. Not copied from a transform run."
+  },
+  "record_count": 3,
+  "records": {
+    "organization_org-1.json": {
+      "id": "org-1",
+      "name": "Riverside Food Pantry",
+      "description": "Free groceries for local families.",
+      "email": "food@riverside.example",
+      "website": "https://riverside.example",
+      "services": [
+        {"id": "svc-1", "name": "Weekly Grocery Pickup"},
+        {"id": "svc-2", "name": "Holiday Meal Boxes"}
+      ]
+    },
+    "organization_org-2.json": {
+      "id": "org-2",
+      "name": "Hoboken Youth Tutoring",
+      "description": "After-school tutoring for grades 6-12.",
+      "email": "hello@hyt.example",
+      "website": "https://hyt.example",
+      "services": [
+        {"id": "svc-3", "name": "After-School Math Help"}
+      ]
+    },
+    "organization_org-3.json": {
+      "id": "org-3",
+      "name": "Harbor Senior Center",
+      "description": "Daytime programs for older adults.",
+      "email": "seniors@harbor.example",
+      "website": "https://harbor.example"
+    }
+  }
+}
