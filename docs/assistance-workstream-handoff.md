@@ -37,3 +37,21 @@ One inexpensive control is Bedrock Gemma 4 E2B (`google.gemma-4-e2b`, active and
 Reuse the [BLU-36 evaluation and infrastructure plan](https://github.com/stevensblueprint/hsds-transformer/pull/169) for the fixed synthetic workload, fault cases and cost calculation. Label each mapping case with allowed targets and expected abstentions and each diagnostic case with allowed evidence references and correction options. Freeze case counts, versions and expected answers before comparing the mock, Jev and any generation control. Record mapping accuracy, unsupported claims, invalid schema, timeout recovery, end-to-end p50/p95, input/output usage and all attempt charges divided by successful tasks. Separately estimate gateway, ALB/Fargate, logs and idle self-hosting from approved topology, runtime hours and regional rates. Account access, quota, license and data terms review, measured results, actual infrastructure costs and default/fallback provider selection remain pending. Reevaluate if candidate coverage or grounding misses the approved threshold, pricing/lifecycle changes, or a provider loses regional or account availability.
 
 Luke and both workstreams need to record agreement on the provisional payloads, minimum evidence/error contract, and review semantics. Luke must set quality thresholds and the spending ceiling before a paid test. Collin still owns confirming AWS feasibility and the staging access path. The recommendation leaves paid inference off.
+
+## Reproduce the observed loopback run
+
+Run the [loopback regression](../tests/test_assistance_loopback.py) from the repository root. It starts the existing mock in a subprocess on a temporary loopback port, creates one disposable test identity and ledger, and drives both CLI examples with the checked-in fixtures. It prints sanitized JSON only after the assertions pass. See the [captured transcript](assistance-loopback-evidence.json).
+
+```bash
+uv run --locked --extra api python -m pytest tests/test_assistance_loopback.py -q -s
+```
+
+| Checked | Expected and observed |
+| --- | --- |
+| Mapping fixture, `synthetic-1 / draft-1` | Two source fields produce one pair (`name → name`) and one abstention (`ambiguous_label`). After rejection, the old draft is stale. Draft 2 returns two pairs, zero abstentions and exactly one explicit demo approval. |
+| Diagnostic fixture | One finding (`e1 / service-1 / name / required`) yields one explanation with the same tuple and a manual next step. Validation stays pending. |
+| HTTP contract | Two direct requests confirm HTTP 200, exact request identity, review required, mock provider, and zero dollars with token counts unmeasured. |
+| Admission controls | Missing bearer returns 401 `unauthorized`. Empty findings return 422 `invalid_request`. The five accepted requests comprise three CLI requests and two direct checks. The next eligible request returns 429 `budget_exhausted`. |
+| Domain boundary | `POST /transform` on the assistance app returns 404. The response schema contains reviewable suggestions and evidence, and the test starts only the assistance app. |
+
+Three fresh local runs on December 8, 2026 produced identical sanitized JSON using Python 3.13.5 and the uv 0.11.21 lock. The assistance code and fixtures used the initial published PR tree at [`4c01e36`](https://github.com/stevensblueprint/hsds-transformer/tree/4c01e36a82321e6e799fd4cd19c8567887c321c2). The test also runs in the regular pytest suite on CI. The actual mapping ZIP comparison and the five-defect validator rerun have separate acceptance in the [semester MVP plan](semester-mvp-plan.md). Hosted, paid-model and provider-performance evidence remain pending.

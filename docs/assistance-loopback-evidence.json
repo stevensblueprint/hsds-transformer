@@ -1,0 +1,105 @@
+{
+  "availability": {
+    "diagnostic_explanation": {
+      "http": 200,
+      "usage": {
+        "cost_usd": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "reason": "no_model_called"
+      }
+    },
+    "mapping_suggestions": {
+      "http": 200,
+      "usage": {
+        "cost_usd": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "reason": "no_model_called"
+      }
+    }
+  },
+  "contract": "0.1-provisional",
+  "diagnostic_input": [
+    {
+      "evidence_id": "e1",
+      "field": "name",
+      "record_id": "service-1",
+      "rule_id": "required"
+    }
+  ],
+  "diagnostic_result": {
+    "explanations": [
+      {
+        "evidence_id": "e1",
+        "field": "name",
+        "next_step": "Review the referenced deterministic rule and record; choose any correction manually.",
+        "record_id": "service-1",
+        "rule_id": "required"
+      }
+    ],
+    "task": "diagnostic_explanation"
+  },
+  "mapping_decisions": [
+    "draft-1 rejected",
+    "draft-1 stale",
+    "draft-2 explicitly approved in demo"
+  ],
+  "mapping_input": {
+    "mapping_version": "draft-1",
+    "source_fields": [
+      "name",
+      "ambiguous_label"
+    ],
+    "source_version": "synthetic-1",
+    "target_fields": [
+      "name",
+      "description"
+    ]
+  },
+  "mapping_results": {
+    "draft-1": {
+      "abstained_fields": [
+        "ambiguous_label"
+      ],
+      "suggestions": [
+        {
+          "source_field": "name",
+          "target_field": "name"
+        }
+      ],
+      "task": "mapping_suggestions"
+    },
+    "draft-2": {
+      "abstained_fields": [],
+      "suggestions": [
+        {
+          "source_field": "name",
+          "target_field": "name"
+        },
+        {
+          "source_field": "ambiguous_label",
+          "target_field": "ambiguous_label"
+        }
+      ],
+      "task": "mapping_suggestions"
+    }
+  },
+  "negative_controls": {
+    "missing_bearer": [
+      401,
+      "unauthorized"
+    ],
+    "missing_evidence": [
+      422,
+      "invalid_request"
+    ],
+    "quota": [
+      429,
+      "budget_exhausted",
+      5
+    ],
+    "transform_route": 404
+  },
+  "validation": "pending"
+}
