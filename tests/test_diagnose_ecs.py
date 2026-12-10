@@ -1,8 +1,11 @@
 import subprocess
+import sys
+import json
 
 import pytest
 
 from scripts.diagnose_ecs import collect
+from scripts import diagnose_ecs
 
 
 def fake_aws(calls, *, account="123456789012", fail=None):
@@ -19,7 +22,8 @@ def fake_aws(calls, *, account="123456789012", fail=None):
         if operation == ("ecs", "list-tasks"):
             return [f"task-{i}" for i in range(101)] if "RUNNING" in args else []
         if operation == ("ecs", "describe-tasks"):
-            return {"failures": [], "tasks": [{"containers": [{"imageDigest": "sha256:example"}]}]}
+            requested = args[args.index("--tasks") + 1:args.index("--query")]
+            return {"failures": [], "tasks": [{"arn": arn, "containers": [{"imageDigest": "sha256:example"}]} for arn in requested]}
         if operation == ("elbv2", "describe-target-health"):
             return {"TargetHealthDescriptions": []}
         raise AssertionError(operation)
@@ -72,6 +76,35 @@ def test_resource_failures_do_not_count_as_complete():
             return {"failures": [{"reason": "MISSING"}], "tasks": []}
         return base(region, profile, *args)
     assert collect("r", None, "c", "s", "123456789012", call)["status"] == "incomplete"
+
+
+@pytest.mark.parametrize("response", [
+    None,
+    {"failures": [], "tasks": None},
+    {"failures": []},
+    {"failures": [], "tasks": []},
+    {"failures": [], "tasks": [{"arn": "other"}]},
+    {"failures": [], "tasks": [{"arn": "task-1"}, {"arn": "task-1"}]},
+])
+@pytest.mark.parametrize("desired_status", ["RUNNING", "STOPPED"])
+def test_missing_or_mismatched_task_batch_fails_cli(monkeypatch, capsys, response, desired_status):
+    base = fake_aws([])
+
+    def call(region, profile, *args):
+        if args[:2] == ("ecs", "list-tasks"):
+            return ["task-1"] if desired_status in args else []
+        if args[:2] == ("ecs", "describe-tasks"):
+            return response
+        return base(region, profile, *args)
+
+    report = collect("r", None, "c", "s", "123456789012", call)
+    assert report["status"] == "incomplete"
+    assert any(error["check"] == desired_status.lower() + "_tasks_0" for error in report["errors"])
+
+    monkeypatch.setattr(diagnose_ecs, "collect", lambda *args: collect(*args, call=call))
+    monkeypatch.setattr(sys, "argv", ["diagnose_ecs", "--region", "r", "--cluster", "c", "--service", "s", "--expected-account", "123456789012"])
+    assert diagnose_ecs.main() == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "incomplete"
 
 
 def test_healthy_target_matches_running_task_and_digest():

@@ -118,9 +118,18 @@ def collect(region, profile, cluster, service, expected_account, call=aws):
         if listed:
             # DescribeTasks accepts at most 100 tasks. Preserve all returned identities.
             for offset in range(0, len(listed), 100):
-                check(f"{status.lower()}_tasks_{offset // 100}", "ecs", "describe-tasks",
-                      "--cluster", cluster, "--tasks", *listed[offset:offset + 100],
+                batch_name = f"{status.lower()}_tasks_{offset // 100}"
+                requested = listed[offset:offset + 100]
+                response = check(batch_name, "ecs", "describe-tasks",
+                      "--cluster", cluster, "--tasks", *requested,
                       "--query", "{failures:failures,tasks:tasks[].{arn:taskArn,taskDefinition:taskDefinitionArn,lastStatus:lastStatus,health:healthStatus,stopCode:stopCode,stoppedReason:stoppedReason,attachments:attachments[].{details:details},containers:containers[].{name:name,image:image,imageDigest:imageDigest,lastStatus:lastStatus,exitCode:exitCode,reason:reason,networkInterfaces:networkInterfaces,networkBindings:networkBindings}}}")
+                if batch_name in report["checks"]:
+                    tasks = response.get("tasks") if isinstance(response, dict) else None
+                    arns = [task.get("arn") for task in tasks if isinstance(task, dict)] if isinstance(tasks, list) else []
+                    if (not isinstance(tasks, list) or len(arns) != len(tasks)
+                            or any(not isinstance(arn, str) for arn in arns)
+                            or len(arns) != len(requested) or set(arns) != set(requested)):
+                        report["errors"].append({"check": batch_name, "action": "Task descriptions are missing or do not match the requested batch"})
     load_balancers = services["services"][0].get("loadBalancers")
     if load_balancers is None:
         report["errors"].append({"check": "load_balancers", "action": "Load balancer evidence is unavailable"})
